@@ -142,20 +142,25 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec,listening=false,lock;
 const info=t=>$('heard').textContent=t;
 function stop(msg){listening=false;if(rec){rec.onend=null;rec.abort();rec=null}if(lock){lock.release();lock=null}$('mic').className='';$('mic').textContent='🎤 Escuchar';info(msg||'Micrófono parado')}
+let pend='',timer;
+function flush(){
+  clearTimeout(timer);const ns=numbers(pend);pend='';if(!ns.length)return;
+  const nuevos=ns.filter(n=>!S.called.includes(n));if(!nuevos.length)return;
+  S.called.push(...nuevos);navigator.vibrate&&navigator.vibrate(80);save();render();
+}
 function begin(){
-  rec=new SR();rec.lang='es-ES';rec.continuous=true;rec.interimResults=true;
+  rec=new SR();rec.lang='es-ES';rec.continuous=false;rec.interimResults=true;
   rec.onstart=()=>info('Escuchando…');
-  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){
-    const t=e.results[i][0].transcript;info('Oigo: '+t);
-    if(!e.results[i].isFinal)continue;
-    const ns=numbers(t);if(!ns.length)continue;
-    ns.forEach(n=>S.called.includes(n)||S.called.push(n));
-    navigator.vibrate&&navigator.vibrate(80);save();render();
-  }};
+  rec.onresult=e=>{
+    let t='',fin=false;
+    for(let i=0;i<e.results.length;i++){t+=e.results[i][0].transcript+' ';fin=fin||e.results[i].isFinal}
+    pend=t;info('Oigo: '+t);clearTimeout(timer);
+    if(fin)flush();else timer=setTimeout(flush,1200);
+  };
   rec.onerror=e=>{if(e.error=='no-speech'||e.error=='aborted')return;
     if(e.error=='network')return info('Sin conexión, reintentando…');
-    stop('No se puede escuchar ('+e.error+'). Abre la página en Chrome y permite el micrófono.')};
-  rec.onend=()=>setTimeout(()=>listening&&begin(),300);
+    stop('Error del micrófono: '+e.error)};
+  rec.onend=()=>{flush();setTimeout(()=>listening&&begin(),150)};
   try{rec.start()}catch(e){stop('No se pudo arrancar: '+e.message)}
 }
 $('mic').onclick=async()=>{
